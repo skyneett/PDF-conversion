@@ -11,6 +11,7 @@ import {
   FileIcon,
   GithubIcon,
   LockIcon,
+  PrinterIcon,
   ShieldIcon,
   UploadIcon
 } from './components/icons';
@@ -337,6 +338,39 @@ export default function App() {
                   disabled={converter.isBusy}
                 >
                   <CloseIcon />
+                </button>
+              </div>
+            )}
+
+            {mode === 'word-to-pdf' && converter.file && (
+              <div className="font-box">
+                <div className="font-head">
+                  <span className="font-icon">
+                    <PrinterIcon />
+                  </span>
+                  <div>
+                    <strong>Fidelidad de fuentes</strong>
+                    <span>
+                      {converter.fonts.length > 0
+                        ? converter.fonts.join(', ')
+                        : 'Sin fuentes declaradas en el Word'}
+                    </span>
+                  </div>
+                </div>
+                <p>
+                  {converter.embeddedFontCount > 0
+                    ? `El Word incluye ${converter.embeddedFontCount} archivo(s) de fuente incrustados. La impresión del navegador puede usarlos.`
+                    : 'La descarga automática puede sustituir las fuentes que no estén incrustadas.'}{' '}
+                  Para que salga como en Word, usa “Máxima fidelidad” y elige “Guardar como PDF”.
+                </p>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  onClick={converter.printHighFidelity}
+                  disabled={converter.isBusy}
+                >
+                  <PrinterIcon />
+                  Máxima fidelidad
                 </button>
               </div>
             )}

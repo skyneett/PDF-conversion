@@ -3,11 +3,19 @@ import {
   prepareDocxPageFields,
   replacePagePlaceholders
 } from './docxPageFields';
-import type { WordPageSize, WorkerConvertWordPage } from '../types';
+import {
+  extractHeaderImageAnchors,
+  type DocxHeaderImageAnchor
+} from './docxHeaderImages';
+import { extractDocxFonts } from './docxFonts';
+import type { WordHeaderImage, WordPageSize, WorkerConvertWordPage } from '../types';
 
 export interface RenderedDocx {
   css: string;
   pages: WorkerConvertWordPage[];
+  printHtml: string;
+  pageSize: WordPageSize;
+  fonts: string[];
 }
 
 const PAGE_SIZES: Record<WordPageSize, { width: number; height: number }> = {
@@ -153,14 +161,109 @@ function normalizeLists(root: HTMLElement): void {
   }
 }
 
+const HEADER_TEXT_INSET_RATIO = 0.57;
+
+function imagePayload(dataUrl: string): string {
+  const comma = dataUrl.indexOf(',');
+  return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+}
+
+function findHeaderAnchor(
+  src: string,
+  anchors: DocxHeaderImageAnchor[]
+): DocxHeaderImageAnchor | undefined {
+  const payload = imagePayload(src);
+  return anchors.find((anchor) => imagePayload(anchor.dataUrl) === payload);
+}
+
+function normalizeHeaderImages(
+  section: HTMLElement,
+  anchors: DocxHeaderImageAnchor[],
+  paddingTop: number,
+  paddingLeft: number
+): WordHeaderImage[] {
+  const header = section.querySelector<HTMLElement>(':scope > header');
+  if (!header) return [];
+
+  const sectionRect = section.getBoundingClientRect();
+  const images: WordHeaderImage[] = [];
+
+  for (const container of Array.from(header.querySelectorAll<HTMLElement>('div'))) {
+    const style = container.getAttribute('style') ?? '';
+    if (!/float\s*:\s*(left|right)/i.test(style)) continue;
+
+    const img = container.querySelector<HTMLImageElement>('img');
+    if (!img?.src) continue;
+
+    const anchor = findHeaderAnchor(img.src, anchors);
+    let x: number;
+    let y: number;
+    let width: number;
+    let height: number;
+
+    if (anchor) {
+      x = anchor.relativeX === 'page' ? anchor.x : paddingLeft + anchor.x;
+      y = anchor.relativeY === 'page' ? anchor.y : paddingTop + anchor.y;
+      width = anchor.width;
+      height = anchor.height;
+    } else {
+      const rect = container.getBoundingClientRect();
+      x = (rect.left - sectionRect.left) * 0.75;
+      y = (rect.top - sectionRect.top) * 0.75;
+      width = rect.width * 0.75;
+      height = rect.height * 0.75;
+    }
+
+    if (width <= 0 || height <= 0) continue;
+
+    images.push({ dataUrl: img.src, x, y, width, height });
+    container.remove();
+  }
+
+  if (images.length === 0) return images;
+
+  for (const span of Array.from(header.querySelectorAll<HTMLElement>(':scope > span'))) {
+    if (!span.textContent?.trim()) continue;
+
+    const paragraph = document.createElement('p');
+    paragraph.style.cssText = 'text-align:center;margin:0;';
+    span.replaceWith(paragraph);
+    paragraph.append(span);
+  }
+
+  for (const paragraph of Array.from(header.querySelectorAll<HTMLElement>(':scope > p'))) {
+    if (!paragraph.textContent?.trim() && !paragraph.querySelector('img')) paragraph.remove();
+  }
+
+  const paragraphs = Array.from(header.querySelectorAll<HTMLElement>(':scope > p')).filter(
+    (paragraph) => paragraph.textContent?.trim()
+  );
+  const inset = Math.max(
+    0,
+    ...images.map((image) => image.x - paddingLeft + image.width * HEADER_TEXT_INSET_RATIO)
+  );
+
+  if (inset > 0) {
+    for (const paragraph of paragraphs.slice(1)) {
+      paragraph.style.marginLeft = `${inset.toFixed(2)}pt`;
+    }
+  }
+
+  return images;
+}
+
 interface NormalizedSection {
   element: HTMLElement;
   pageSize: WordPageSize;
   paddingBottom: number;
   footerText: string;
+  headerImages: WordHeaderImage[];
 }
 
-function normalizePages(root: HTMLElement): NormalizedSection[] {
+function normalizePages(
+  root: HTMLElement,
+  headerAnchors: DocxHeaderImageAnchor[]
+): NormalizedSection[] {
   const sections = Array.from(root.querySelectorAll<HTMLElement>('section.docx'));
   const normalized: NormalizedSection[] = [];
 
@@ -224,11 +327,14 @@ function normalizePages(root: HTMLElement): NormalizedSection[] {
       footer.style.setProperty('--pw-footer-margin', '0.0001pt');
     }
 
+    const headerImages = normalizeHeaderImages(section, headerAnchors, paddingTop, paddingLeft);
+
     normalized.push({
       element: section,
       pageSize,
       paddingBottom,
-      footerText: footer?.textContent?.replace(/\s+/g, ' ').trim().slice(0, 80) ?? ''
+      footerText: footer?.textContent?.replace(/\s+/g, ' ').trim().slice(0, 80) ?? '',
+      headerImages
     });
   }
 
@@ -244,7 +350,12 @@ async function assertDocx(file: File): Promise<void> {
 
 export async function renderDocxToPages(file: File, maxPages: number): Promise<RenderedDocx> {
   await assertDocx(file);
+  const fontInfo = await extractDocxFonts(file).catch(() => ({
+    fonts: [] as string[],
+    embeddedFontCount: 0
+  }));
   const prepared = await prepareDocxPageFields(file);
+  const headerAnchors = await extractHeaderImageAnchors(prepared).catch(() => []);
 
   const wrapper = document.createElement('div');
   wrapper.style.cssText =
@@ -269,7 +380,8 @@ export async function renderDocxToPages(file: File, maxPages: number): Promise<R
 
     stripWatermarks(body);
     normalizeLists(body);
-    const sections = normalizePages(body);
+    const printBody = body.cloneNode(true) as HTMLElement;
+    const sections = normalizePages(body, headerAnchors);
 
     if (sections.length === 0) {
       throw new DocxRenderError('DOCX_CORRUPT', 'El Word no contiene páginas legibles.');
@@ -290,14 +402,25 @@ export async function renderDocxToPages(file: File, maxPages: number): Promise<R
         footer?.textContent?.replace(/\s+/g, ' ').trim().slice(0, 80) ?? '';
     }
 
+    const printSections = Array.from(printBody.querySelectorAll<HTMLElement>('section.docx'));
+    for (const [index, section] of printSections.entries()) {
+      replacePagePlaceholders(section, index + 1, printSections.length);
+    }
+
+    const pageSize = sections[0].pageSize;
+
     return {
-      css: styles.innerHTML + `<style>${PAGE_CSS}</style>`,
-      pages: sections.map(({ element, pageSize, paddingBottom, footerText }) => ({
+      css: (styles.textContent ?? '') + PAGE_CSS,
+      pages: sections.map(({ element, pageSize, paddingBottom, footerText, headerImages }) => ({
         html: element.outerHTML,
         pageSize,
         paddingBottom,
-        footerText
-      }))
+        footerText,
+        headerImages
+      })),
+      printHtml: printBody.innerHTML,
+      pageSize,
+      fonts: fontInfo.fonts
     };
   } catch (error: unknown) {
     if (error instanceof DocxRenderError) throw error;

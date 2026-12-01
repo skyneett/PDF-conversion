@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ASSET_DIRECTORY, MAX_FILE_BYTES, MAX_PAGES } from '../lib/constants';
-import { DocxRenderError, renderDocxToPages } from '../lib/docxToHtml';
+import { DocxRenderError, renderDocxToPages, type RenderedDocx } from '../lib/docxToHtml';
+import { extractDocxFonts } from '../lib/docxFonts';
 import { messageForCode } from '../lib/errors';
+import { printDocx } from '../lib/printDocx';
 import { sanitizeDownloadName } from '../lib/filename';
 import { validateSelectedFile } from '../lib/validation';
 import type { AppErrorPayload, ConversionMode, UiPhase, WorkerMessage } from '../types';
@@ -15,6 +17,8 @@ interface ConverterState {
   resultSize: number;
   elapsedMs: number;
   statusMessage: string;
+  fonts: string[];
+  embeddedFontCount: number;
 }
 
 const INITIAL_STATE: ConverterState = {
@@ -25,7 +29,9 @@ const INITIAL_STATE: ConverterState = {
   resultName: null,
   resultSize: 0,
   elapsedMs: 0,
-  statusMessage: ''
+  statusMessage: '',
+  fonts: [],
+  embeddedFontCount: 0
 };
 
 function isBusyPhase(phase: UiPhase): boolean {
@@ -62,6 +68,7 @@ export function useConverter(mode: ConversionMode) {
   const [state, setState] = useState<ConverterState>(INITIAL_STATE);
   const workerRef = useRef<Worker | null>(null);
   const fileRef = useRef<File | null>(null);
+  const renderedRef = useRef<RenderedDocx | null>(null);
   const resultUrlRef = useRef<string | null>(null);
   const runIdRef = useRef(0);
   const modeRef = useRef(mode);
@@ -159,6 +166,7 @@ export function useConverter(mode: ConversionMode) {
       if (validation) {
         runIdRef.current += 1;
         revokeResult();
+        renderedRef.current = null;
         fileRef.current = null;
         setState({
           ...INITIAL_STATE,
@@ -170,6 +178,7 @@ export function useConverter(mode: ConversionMode) {
 
       runIdRef.current += 1;
       revokeResult();
+      renderedRef.current = null;
       fileRef.current = file;
       setState({
         ...INITIAL_STATE,
@@ -178,6 +187,33 @@ export function useConverter(mode: ConversionMode) {
     },
     [mode, revokeResult]
   );
+
+  useEffect(() => {
+    const file = state.file;
+    if (mode !== 'word-to-pdf' || !file) return;
+
+    let cancelled = false;
+    void extractDocxFonts(file)
+      .then((info) => {
+        if (cancelled) return;
+        setState((previous) =>
+          previous.file === file
+            ? {
+                ...previous,
+                fonts: info.fonts,
+                embeddedFontCount: info.embeddedFontCount
+              }
+            : previous
+        );
+      })
+      .catch(() => {
+        // Si no se pueden leer las fuentes, la conversión sigue funcionando.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, state.file]);
 
   const convert = useCallback(() => {
     const file = fileRef.current;
@@ -210,6 +246,7 @@ export function useConverter(mode: ConversionMode) {
 
           const rendered = await renderDocxToPages(file, MAX_PAGES);
           if (runId !== runIdRef.current) return;
+          renderedRef.current = rendered;
 
           const worker = ensureWorker();
           worker.postMessage({
@@ -253,6 +290,50 @@ export function useConverter(mode: ConversionMode) {
     });
   }, [ensureWorker, mode, revokeResult, state.phase]);
 
+  const printHighFidelity = useCallback(() => {
+    const file = fileRef.current;
+    if (mode !== 'word-to-pdf' || !file || isBusyPhase(state.phase)) return;
+
+    const runId = ++runIdRef.current;
+    setState((previous) => ({
+      ...previous,
+      phase: 'validating',
+      error: null,
+      statusMessage: 'Preparando la impresión…'
+    }));
+
+    void (async () => {
+      try {
+        const rendered = renderedRef.current ?? (await renderDocxToPages(file, MAX_PAGES));
+        if (runId !== runIdRef.current) return;
+        renderedRef.current = rendered;
+
+        printDocx(rendered);
+
+        setState((previous) => ({
+          ...previous,
+          phase: previous.resultUrl ? 'done' : 'idle',
+          statusMessage: ''
+        }));
+      } catch (error: unknown) {
+        if (runId !== runIdRef.current) return;
+
+        const code = error instanceof DocxRenderError ? error.code : 'DOCX_CORRUPT';
+        const message =
+          error instanceof DocxRenderError && code === 'DOCX_TOO_MANY_PAGES'
+            ? error.message
+            : messageForCode(code);
+
+        setState((previous) => ({
+          ...previous,
+          phase: 'error',
+          error: { code, message },
+          statusMessage: ''
+        }));
+      }
+    })();
+  }, [mode, state.phase]);
+
   const cancel = useCallback(() => {
     runIdRef.current += 1;
     workerRef.current?.terminate();
@@ -277,6 +358,7 @@ export function useConverter(mode: ConversionMode) {
     }
 
     revokeResult();
+    renderedRef.current = null;
     fileRef.current = null;
     setState(INITIAL_STATE);
   }, [revokeResult, state.phase]);
@@ -303,6 +385,7 @@ export function useConverter(mode: ConversionMode) {
     isBusy: isBusyPhase(state.phase),
     selectFile,
     convert,
+    printHighFidelity,
     cancel,
     reset,
     download

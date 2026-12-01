@@ -23,11 +23,20 @@ export interface WorkerConvertRequest {
 
 export type WordPageSize = 'a4' | 'letter' | 'legal' | 'a3' | 'a5';
 
+export interface WordHeaderImage {
+  dataUrl: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface WorkerConvertWordPage {
   html: string;
   pageSize: WordPageSize;
   paddingBottom: number;
   footerText: string;
+  headerImages?: WordHeaderImage[];
 }
 
 export interface WorkerConvertWordRequest {

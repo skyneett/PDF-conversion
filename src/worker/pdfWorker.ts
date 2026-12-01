@@ -8,6 +8,7 @@ import {
 import { normalizeDocxLayout, type DocxContentMargins } from '../lib/docxNormalize';
 import type {
   AppErrorPayload,
+  WordHeaderImage,
   WordPageSize,
   WorkerConvertRequest,
   WorkerConvertWordPage,
@@ -557,6 +558,56 @@ async function findFooterBounds(
   }
 }
 
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const comma = dataUrl.indexOf(',');
+  const payload = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+  const binary = atob(payload);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+async function applyHeaderImages(
+  engine: PyMuPDF,
+  pdf: Blob,
+  images: WordHeaderImage[] | undefined
+): Promise<Blob> {
+  if (!images || images.length === 0) return pdf;
+
+  const document = await engine.open(pdf);
+
+  try {
+    for (const page of document.pages()) {
+      for (const image of images) {
+        try {
+          page.insertImage(
+            {
+              x0: image.x,
+              y0: image.y,
+              x1: image.x + image.width,
+              y1: image.y + image.height
+            },
+            dataUrlToBytes(image.dataUrl),
+            { overlay: false, keepProportion: true }
+          );
+        } catch (error: unknown) {
+          if (import.meta.env.DEV) {
+            console.warn('[pdfWorker] header image skipped', error);
+          }
+        }
+      }
+    }
+
+    return document.saveAsBlob();
+  } finally {
+    document.close();
+  }
+}
+
 async function convertWordPage(
   engine: PyMuPDF,
   page: WorkerConvertWordPage,
@@ -568,27 +619,27 @@ async function convertWordPage(
     margins: 0
   });
 
-  if (!page.footerText) return pdf;
+  if (page.footerText) {
+    const size = WORD_PAGE_SIZES[page.pageSize];
 
-  const size = WORD_PAGE_SIZES[page.pageSize];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const bounds = await findFooterBounds(engine, pdf, page.footerText);
+      if (!bounds) break;
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const bounds = await findFooterBounds(engine, pdf, page.footerText);
-    if (!bounds) return pdf;
+      const footerHeight = bounds.bottom - bounds.top;
+      const desiredTop = size.height - page.paddingBottom - footerHeight;
+      const delta = desiredTop - bounds.top;
+      if (delta <= 1) break;
 
-    const footerHeight = bounds.bottom - bounds.top;
-    const desiredTop = size.height - page.paddingBottom - footerHeight;
-    const delta = desiredTop - bounds.top;
-    if (delta <= 1) return pdf;
-
-    footerMarginTop += delta;
-    pdf = await engine.htmlToPdf(buildWordHtml(page, css, footerMarginTop), {
-      pageSize: page.pageSize,
-      margins: 0
-    });
+      footerMarginTop += delta;
+      pdf = await engine.htmlToPdf(buildWordHtml(page, css, footerMarginTop), {
+        pageSize: page.pageSize,
+        margins: 0
+      });
+    }
   }
 
-  return pdf;
+  return applyHeaderImages(engine, pdf, page.headerImages);
 }
 
 async function handleConvertWord(request: WorkerConvertWordRequest): Promise<void> {
