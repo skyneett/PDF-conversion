@@ -7,7 +7,7 @@ import {
   extractHeaderImageAnchors,
   type DocxHeaderImageAnchor
 } from './docxHeaderImages';
-import { extractDocxFonts } from './docxFonts';
+import { buildDocxFontFaceCss, extractDocxFonts } from './docxFonts';
 import type { WordHeaderImage, WordPageSize, WorkerConvertWordPage } from '../types';
 
 export interface RenderedDocx {
@@ -356,6 +356,7 @@ export async function renderDocxToPages(file: File, maxPages: number): Promise<R
   }));
   const prepared = await prepareDocxPageFields(file);
   const headerAnchors = await extractHeaderImageAnchors(prepared).catch(() => []);
+  const fontFaceCss = buildDocxFontFaceCss(document.baseURI);
 
   const wrapper = document.createElement('div');
   wrapper.style.cssText =
@@ -363,7 +364,9 @@ export async function renderDocxToPages(file: File, maxPages: number): Promise<R
 
   const body = document.createElement('div');
   const styles = document.createElement('div');
-  wrapper.append(styles, body);
+  const fontStyles = document.createElement('style');
+  fontStyles.textContent = fontFaceCss;
+  wrapper.append(styles, body, fontStyles);
   document.body.append(wrapper);
 
   try {
@@ -377,6 +380,10 @@ export async function renderDocxToPages(file: File, maxPages: number): Promise<R
       ignoreLastRenderedPageBreak: false,
       inWrapper: false
     });
+
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
 
     stripWatermarks(body);
     normalizeLists(body);
@@ -410,7 +417,7 @@ export async function renderDocxToPages(file: File, maxPages: number): Promise<R
     const pageSize = sections[0].pageSize;
 
     return {
-      css: (styles.textContent ?? '') + PAGE_CSS,
+      css: fontFaceCss + (styles.textContent ?? '') + PAGE_CSS,
       pages: sections.map(({ element, pageSize, paddingBottom, footerText, headerImages }) => ({
         html: element.outerHTML,
         pageSize,

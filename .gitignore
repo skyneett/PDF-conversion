@@ -4,6 +4,8 @@ public/assets/pymupdf/
 coverage/
 .vite/
 .playwright-mcp/
+playwright-report/
+test-results/
 .env
 .env.*
 !.env.example

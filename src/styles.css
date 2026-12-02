@@ -212,6 +212,27 @@ button {
   height: 18px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sound-toggle {
+  width: 38px;
+  height: 38px;
+}
+
+.header-actions .sound-toggle:hover:not(:disabled) {
+  border-color: rgba(34, 227, 195, 0.4);
+  background: rgba(34, 227, 195, 0.08);
+  color: var(--teal);
+}
+
+.sound-toggle[aria-pressed='false'] {
+  color: rgba(148, 163, 184, 0.55);
+}
+
 .hero {
   padding: clamp(64px, 10vw, 118px) 0 34px;
   text-align: center;
@@ -1267,6 +1288,19 @@ button {
 
   .main-nav {
     gap: 0;
+  }
+
+  .main-nav a:first-child {
+    display: none;
+  }
+
+  .header-actions {
+    gap: 6px;
+  }
+
+  .sound-toggle {
+    width: 34px;
+    height: 34px;
   }
 
   .main-nav a,

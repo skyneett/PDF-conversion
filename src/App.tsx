@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent as ReactMouseEvent
+} from 'react';
 import { LiquidBackground } from './components/LiquidBackground';
 import {
   ArrowRightIcon,
@@ -13,14 +20,18 @@ import {
   LockIcon,
   PrinterIcon,
   ShieldIcon,
+  SoundOffIcon,
+  SoundOnIcon,
   UploadIcon
 } from './components/icons';
 import { useConverter } from './hooks/useConverter';
+import { playClickSound } from './lib/clickSound';
 import { MAX_FILE_BYTES, MAX_PAGES } from './lib/constants';
 import { formatBytes, formatDuration } from './lib/format';
 import type { ConversionMode } from './types';
 
 const EFFECTS_STORAGE_KEY = 'paperwave:effects';
+const SOUND_STORAGE_KEY = 'paperwave:sound';
 
 const TOOL_MODES: Record<string, ConversionMode> = {
   'PDF a Word': 'pdf-to-word',
@@ -75,6 +86,14 @@ function readEffectsPreference(): EffectsPreference {
   return 'auto';
 }
 
+function readSoundPreference(): boolean {
+  try {
+    return window.localStorage.getItem(SOUND_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
 const TOOL_GROUPS = [
   { title: 'Organizar', items: ['Unir PDF', 'Dividir PDF', 'Extraer páginas', 'Rotar PDF', 'Ordenar PDF'] },
   { title: 'Optimizar', items: ['Comprimir PDF', 'Reparar PDF', 'OCR PDF'] },
@@ -101,6 +120,7 @@ export default function App() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [effectsPreference, setEffectsPreference] = useState<EffectsPreference>(readEffectsPreference);
+  const [soundEnabled, setSoundEnabled] = useState(readSoundPreference);
 
   const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const particlesEnabled =
@@ -127,6 +147,36 @@ export default function App() {
       return next;
     });
   }, [systemReducedMotion]);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((previous) => {
+      const next = !previous;
+
+      try {
+        window.localStorage.setItem(SOUND_STORAGE_KEY, next ? 'on' : 'off');
+      } catch {
+        // Si no se puede persistir, el cambio sigue funcionando en esta sesión.
+      }
+
+      if (next) playClickSound();
+      return next;
+    });
+  }, []);
+
+  const handleClickSound = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (!soundEnabled) return;
+
+      const target = event.target as HTMLElement | null;
+      const actionable = target?.closest('button, a, [role="button"]');
+      if (!actionable) return;
+      if (actionable.closest('[data-sound-toggle]')) return;
+      if (actionable instanceof HTMLButtonElement && actionable.disabled) return;
+
+      playClickSound();
+    },
+    [soundEnabled]
+  );
 
   const openFilePicker = useCallback(() => {
     inputRef.current?.click();
@@ -190,7 +240,7 @@ export default function App() {
   const canRetry = Boolean(converter.file) && !converter.isBusy;
 
   return (
-    <div className="app">
+    <div className="app" onClickCapture={handleClickSound}>
       <LiquidBackground forceAmbient={forceAmbient} />
 
       <header className="site-header">
@@ -213,15 +263,28 @@ export default function App() {
             <a href="#privacidad">Privacidad</a>
           </nav>
 
-          <a
-            className="github-link"
-            href="https://github.com/skyneett/PDF-conversion"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <GithubIcon />
-            <span>GitHub</span>
-          </a>
+          <div className="header-actions">
+            <button
+              type="button"
+              className="icon-button sound-toggle"
+              data-sound-toggle
+              onClick={toggleSound}
+              aria-pressed={soundEnabled}
+              aria-label={soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+              title={soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+            >
+              {soundEnabled ? <SoundOnIcon /> : <SoundOffIcon />}
+            </button>
+            <a
+              className="github-link"
+              href="https://github.com/skyneett/PDF-conversion"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <GithubIcon />
+              <span>GitHub</span>
+            </a>
+          </div>
         </div>
       </header>
 

@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { extractDocxFonts } from './docxFonts';
+import { buildDocxFontFaceCss, extractDocxFonts } from './docxFonts';
 
 const FONT_TABLE = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -43,5 +43,26 @@ describe('extractDocxFonts', () => {
     const info = await extractDocxFonts(await buildDocx({}));
 
     expect(info).toEqual({ fonts: [], embeddedFontCount: 0 });
+  });
+});
+
+describe('buildDocxFontFaceCss', () => {
+  it('genera caras locales y de respaldo para las fuentes de Word', () => {
+    const css = buildDocxFontFaceCss('https://example.com/app/');
+
+    expect(css.match(/@font-face/g)).toHaveLength(24);
+    expect(css).toContain('font-family:"Arial"');
+    expect(css).toContain(
+      'src:local("Arial"),url("https://example.com/app/fonts/liberation/LiberationSans-Regular.ttf") format("truetype")'
+    );
+    expect(css).toContain('font-family:"Arial Narrow"');
+    expect(css).toContain(
+      'src:local("Arial Bold"),url("https://example.com/app/fonts/liberation/LiberationSans-Bold.ttf")'
+    );
+    expect(css).toContain('LiberationSansNarrow-BoldItalic.ttf');
+    expect(css).toContain('font-family:"Calibri"');
+    expect(css).toContain('Carlito-Bold.ttf');
+    expect(css).toContain('font-family:"Cambria"');
+    expect(css).toContain('Caladea-Italic.ttf');
   });
 });
