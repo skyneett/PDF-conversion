@@ -6,6 +6,8 @@ coverage/
 .playwright-mcp/
 playwright-report/
 test-results/
+HANDOFF.md
+fidelity-results/
 .env
 .env.*
 !.env.example
