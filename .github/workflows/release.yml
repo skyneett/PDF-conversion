@@ -1,0 +1,76 @@
+name: Release desktop app
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paperwave-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify web build
+        run: npm run build
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build desktop installers
+        run: npm run tauri build
+
+      - name: Create SHA-256 checksums
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem src-tauri\target\release\bundle\msi\*.msi | Select-Object -First 1
+          $nsis = Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
+          if (-not $msi -or -not $nsis) {
+            throw 'No se encontraron los instaladores MSI y NSIS.'
+          }
+          @(
+            (Get-FileHash $msi.FullName -Algorithm SHA256).Hash + '  ' + $msi.Name
+            (Get-FileHash $nsis.FullName -Algorithm SHA256).Hash + '  ' + $nsis.Name
+          ) | Set-Content -Encoding ascii SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: paperwave-${{ github.ref_name }}-windows-x64
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $msi = (Get-ChildItem src-tauri\target\release\bundle\msi\*.msi | Select-Object -First 1).FullName
+          $nsis = (Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1).FullName
+          gh release create $env:GITHUB_REF_NAME $msi $nsis SHA256SUMS.txt --title "Paperwave $($env:GITHUB_REF_NAME)" --generate-notes

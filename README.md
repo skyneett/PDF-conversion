@@ -1,96 +1,230 @@
+<div align="center">
+
+<img src="public/favicon.svg" alt="Paperwave" width="128" />
+
 # Paperwave
 
-Conversor de PDF a Word y Word a PDF que funciona completamente en el navegador.
-No necesita backend, cuentas ni subida de documentos.
+**Convierte PDF a Word y Word a PDF, gratis y sin subir tus documentos.**
 
-**Sitio:** https://skyneett.github.io/PDF-conversion/
+Una aplicación web y una versión de escritorio para Windows que conserva el archivo en tu equipo. Sin cuentas, sin análisis y sin servicios intermediarios.
+
+<br />
+
+[![Descargar para Windows](https://img.shields.io/badge/DESCARGAR%20PARA%20WINDOWS-Instalador%20%C2%B7%2043%20MB-7A9A92?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/skyneett/PDF-conversion/releases/latest)
+[![Versión](https://img.shields.io/github/v/release/skyneett/PDF-conversion?style=for-the-badge&label=versi%C3%B3n&color=8A6A42)](https://github.com/skyneett/PDF-conversion/releases)
+[![Sitio web](https://img.shields.io/badge/WEB-GitHub%20Pages-4F6F64?style=for-the-badge&logo=github&logoColor=white)](https://skyneett.github.io/PDF-conversion/)
+
+[![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react&logoColor=61DAFB)](https://react.dev/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows&logoColor=white)](#descargar)
+
+<a href="#descargar">Descargar</a> ·
+<a href="#funciones">Funciones</a> ·
+<a href="#cómo-funciona">Cómo funciona</a> ·
+<a href="#desarrollo">Desarrollo</a>
+
+</div>
+
+---
+
+## Descargar
+
+### Instalador recomendado
+
+<p align="center">
+  <a href="https://github.com/skyneett/PDF-conversion/releases/latest">
+    <img src="https://img.shields.io/badge/DESCARGAR%20INSTALADOR-Windows%2010%2F11%20x64-7A9A92?style=for-the-badge&logo=windows&logoColor=white" alt="Descargar Paperwave para Windows" />
+  </a>
+</p>
+
+| | |
+| --- | --- |
+| **Archivo** | `Paperwave_0.1.0_x64-setup.exe` |
+| **Alternativa** | `Paperwave_0.1.0_x64_en-US.msi` |
+| **Tamaño** | Aproximadamente 43 MB |
+| **Sistema** | Windows 10 u 11, 64 bits |
+| **Incluye** | Paperwave y el motor PDF → Word WASM |
+| **No incluye** | Microsoft Office ni LibreOffice |
+| **No necesitas** | Cuenta, clave API, Node.js ni servidor propio |
+
+Los instaladores locales generados están en:
+
+- `src-tauri/target/release/bundle/nsis/Paperwave_0.1.0_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Paperwave_0.1.0_x64_en-US.msi`
+
+> [!IMPORTANT]
+> Los instaladores no están firmados digitalmente. Windows SmartScreen puede mostrar la advertencia **“Windows protegió tu PC”** la primera vez. Pulsa **Más información → Ejecutar de todas formas** solo si confías en el archivo descargado.
+
+También puedes usar la [versión web](https://skyneett.github.io/PDF-conversion/) sin instalar nada.
+
+---
 
 ## Funciones
 
 - **PDF → Word (.docx)** con PyMuPDF y pdf2docx sobre WebAssembly.
-- **Word (.docx) → PDF** renderizado en el navegador y convertido en un Web Worker.
-- **Máxima fidelidad** para Word: abre la impresión del navegador con el tamaño de
-  página correcto; solo hay que elegir **Guardar como PDF**.
-- Detección de las fuentes declaradas en el DOCX y fuentes libres de respaldo.
-- Sonido suave en los controles, con silencio persistente.
-- Preferencia de partículas ambientales y soporte de movimiento reducido.
+- **Word → PDF de alta fidelidad** en escritorio con Microsoft Word si está instalado.
+- **LibreOffice como alternativa** si Word no está disponible.
+- **Funcionamiento local**: los documentos no se envían a una API ni a un servidor.
+- **Diálogos nativos de guardar** en la aplicación de escritorio.
+- **Detección de fuentes** declaradas por el DOCX y respaldos métricamente compatibles.
+- **Límites claros**: 20 MB y 100 páginas.
+- **Sonido opcional**, preferencia persistente y soporte de movimiento reducido.
 
-## Requisitos
+### Motores Word → PDF
 
-- Node.js 22 recomendado.
-- Un navegador moderno con WebAssembly, Web Workers y Web Audio.
+La aplicación detecta automáticamente el motor disponible:
+
+1. Microsoft Word, si está instalado.
+2. LibreOffice, si Word no está disponible o si Word falla.
+3. Error claro si no hay ningún motor compatible.
+
+También se puede forzar el motor en Windows:
+
+```powershell
+$env:PAPERWAVE_ENGINE="word"
+$env:PAPERWAVE_ENGINE="libreoffice"
+```
+
+No hay que instalar ni empaquetar LibreOffice para PDF → Word: ese flujo usa el motor WASM incluido.
+
+---
+
+## Todo lo que necesitas
+
+| | |
+| --- | --- |
+| **Privado** | La conversión ocurre en el navegador o en procesos locales del equipo. |
+| **Sin cuentas** | No hay registro, datos personales ni historial de documentos. |
+| **Sin código propietario requerido** | LibreOffice es una opción gratuita y Word es opcional. |
+| **Máxima fidelidad cuando existe Word** | Aprovecha el motor de diseño de Microsoft Office. |
+| **Fallback libre** | LibreOffice permite convertir aunque no haya Office. |
+| **Responsive** | Interfaz adaptable y compatible con la versión web. |
+
+---
+
+## Cómo funciona
+
+### PDF → Word
+
+1. El navegador valida tamaño, tipo y número de páginas.
+2. El archivo se abre con PyMuPDF dentro de un Web Worker WASM.
+3. pdf2docx genera un documento Word local.
+4. Paperwave normaliza márgenes y estructura básica.
+5. En escritorio puedes elegir con el diálogo nativo dónde guardar el `.docx`.
+
+Los PDF escaneados sin texto seleccionable no tienen OCR y se rechazan.
+
+### Word → PDF
+
+**En la versión web:**
+
+1. El DOCX se lee y se convierte a secciones HTML paginadas.
+2. El Worker prepara el PDF dentro del navegador.
+3. La descarga comienza automáticamente.
+
+**En la versión de escritorio:**
+
+1. Elige Microsoft Word o LibreOffice según estén disponibles.
+2. El DOCX se copia a una carpeta temporal aislada.
+3. El motor genera el PDF con un timeout y perfil temporal.
+4. Paperwave guarda el PDF mediante el diálogo nativo de Windows.
+
+```text
+Tauri 2
+  └── React + TypeScript + Vite
+        ├── PDF → Word: PyMuPDF + pdf2docx WASM
+        └── Word → PDF: Microsoft Word COM o LibreOffice headless
+```
+
+No se sube ningún documento a Internet.
+
+---
 
 ## Desarrollo
 
-```bash
+### Requisitos
+
+- Node.js 22 recomendado
+- npm
+- Rust y Cargo para la versión de escritorio
+- Windows 10 u 11 para empaquetar y probar Tauri
+- Microsoft Word o LibreOffice para las pruebas reales de Word → PDF
+
+No es necesario Word ni LibreOffice para ejecutar o compilar la parte web de PDF → Word.
+
+### Poner en marcha
+
+```powershell
+git clone https://github.com/skyneett/PDF-conversion.git
+cd PDF-conversion
 npm ci
 npm run dev
 ```
 
-`npm run dev` copia automáticamente los recursos WASM a `public/assets/pymupdf`
-antes de iniciar Vite.
+La aplicación web abre en `http://localhost:5173`.
 
-### Build local
+### Abrir como aplicación de escritorio
 
-```bash
-npm run build
-npm run preview
+```powershell
+npm run tauri dev
 ```
 
-El resultado estático queda en `dist/` y se puede servir desde cualquier hosting.
-La base de Vite es relativa (`./`), por lo que también funciona en un subdirectorio
-como GitHub Pages.
+### Generar los instaladores
 
-## Pruebas
-
-```bash
-npm test
-npm run typecheck
-npm run build
+```powershell
+npm run tauri build
 ```
 
-### Prueba end-to-end real
+Los artefactos quedan en:
 
-```bash
-npx playwright install chromium
-npm run test:e2e
+```text
+src-tauri/target/release/bundle/nsis/
+src-tauri/target/release/bundle/msi/
 ```
 
-Playwright compila la aplicación, inicia `vite preview` en el puerto `4317` y
-comprueba en Chromium:
+Al crear una etiqueta `v*`, el workflow `.github/workflows/release.yml` genera
+MSI, NSIS y `SHA256SUMS.txt`, crea automáticamente una Release y adjunta los tres
+archivos. No es necesario firmar los instaladores para que se puedan descargar,
+pero Windows seguirá mostrando SmartScreen por falta de firma comercial.
 
-1. La subida de un DOCX sintético de dos páginas, sin datos personales.
-2. La detección de Arial y Calibri.
-3. La conversión y descarga automática.
-4. Que el archivo sea un PDF válido, tenga dos páginas y tamaño legal
-   (`612 × 1008 pt`).
-5. Que la preferencia de silencio sobreviva a una recarga.
+### Scripts útiles
 
-Los artefactos de Playwright se guardan en `test-results/` y están ignorados por
-Git.
+| Comando | Qué hace |
+| --- | --- |
+| `npm run dev` | Inicia Vite con el flujo web |
+| `npm run build` | Verifica TypeScript y genera `dist/` |
+| `npm run typecheck` | Ejecuta el comprobador de TypeScript |
+| `npm test` | Ejecuta las pruebas unitarias con Vitest |
+| `npm run test:e2e` | Ejecuta las pruebas Playwright |
+| `npm run tauri dev` | Abre la app Tauri en desarrollo |
+| `npm run tauri build` | Genera MSI y NSIS para Windows |
 
-## Cómo funciona
+---
 
-- **Interfaz:** React, TypeScript y Vite.
-- **Lectura de DOCX:** `docx-preview` y JSZip.
-- **Conversión:** `@bentopdf/pymupdf-wasm` en un Web Worker para no bloquear la
-  interfaz.
-- **PDF → Word:** PyMuPDF extrae el documento y pdf2docx genera el DOCX; después
-  se normalizan márgenes, encabezados y pies.
-- **Word → PDF:** el DOCX se convierte a secciones HTML paginadas y el Worker
-  genera el PDF.
-- **Máxima fidelidad:** se imprime una copia del documento en un iframe oculto con
-  `@page`, esperando a que las fuentes estén listas.
+## Bajo el capó
 
-La primera conversión puede tardar más porque el navegador descarga el motor WASM.
-Después queda disponible en la caché del navegador.
+| Capa | Tecnología |
+| --- | --- |
+| Escritorio | Tauri 2, Rust, WebView2 |
+| Interfaz | React 19, TypeScript, Vite 8 |
+| PDF → Word | `@bentopdf/pymupdf-wasm`, PyMuPDF, pdf2docx |
+| Word → PDF | Microsoft Word COM o LibreOffice headless |
+| Diálogos | `@tauri-apps/plugin-dialog` |
+| Pruebas | Vitest, Playwright, pruebas Rust |
+| Empaquetado | Tauri CLI (NSIS + MSI) |
+
+### IPC
+
+El frontend envía el DOCX como bytes binarios a Rust; no expone el archivo original como ruta compartida. La ruta de salida viaja en una cabecera codificada y se usa solo para guardar con permiso del usuario.
+
+---
 
 ## Fuentes
 
-Para Word se intenta primero la fuente instalada mediante `local()`. Si no está
-disponible, se usan respaldos métricamente compatibles:
+Paperwave intenta usar las fuentes solicitadas por el DOCX y aplica respaldos libres cuando no están instaladas:
 
-| Fuente de Word | Respaldo |
+| Fuente de Word | Respaldo posible |
 | --- | --- |
 | Arial | Liberation Sans |
 | Arial Narrow | Liberation Sans Narrow |
@@ -99,61 +233,144 @@ disponible, se usan respaldos métricamente compatibles:
 | Calibri | Carlito |
 | Cambria | Caladea |
 
-No se incluyen fuentes propietarias de Microsoft. Los respaldos conservan las
-métricas, pero no son visualmente idénticos. Wingdings, Symbol, Tahoma y Arial
-Unicode MS no tienen un equivalente incluido.
+Microsoft Word con las fuentes originales ofrece normalmente la mejor fidelidad. LibreOffice puede sustituir una fuente ausente y cambiar el ancho del texto, los saltos y la paginación.
 
-Los archivos, orígenes, hashes y licencias están en
-[`public/fonts/`](public/fonts/README.md).
+Las fuentes libres y sus licencias están en [`public/fonts/`](public/fonts/).
 
-## Privacidad
+---
 
-- Los documentos se procesan en memoria y no se envían a una API.
-- No hay cuentas, analítica, cookies ni historial de archivos.
-- Las URLs temporales de descarga se revocan al reemplazar o limpiar el resultado.
-- Solo se guardan en `localStorage` las preferencias `paperwave:effects` y
-  `paperwave:sound`.
-- Los recursos WASM y las fuentes de documentos se sirven desde el mismo sitio.
-  Las fuentes decorativas de la interfaz se cargan desde Google Fonts; esto no
-  envía el documento ni su contenido.
+## Verificación
 
-## Límites conocidos
+Probado en Windows x64 con Tauri 2.13.1, LibreOffice 26.8.2.2 y Microsoft Office 16:
 
+- `cargo test`: 12 pruebas unitarias y 2 de integración.
+- `cargo fmt --check`: correcto.
+- `npm run typecheck`: correcto.
+- `npm test`: 46 pruebas unitarias.
+- `npm run test:e2e`: 3 pruebas Playwright.
+- Build web: correcto.
+- Conversión real con Word: PDF válido generado.
+- Conversiones reales con LibreOffice: PDF válido generado.
+- Generación MSI y NSIS: correcta.
+
+### Fidelidad probada
+
+Los tests de fidelidad usan DOCX reales con:
+
+- Márgenes asimétricos y tamaño A4.
+- Encabezados con imágenes y pies con numeración.
+- Calibri, Arial y Times New Roman.
+- Tablas combinadas y tablas largas de 80 filas.
+- Imágenes, saltos de página y fuente no instalada.
+
+Los informes quedan en `fidelity-results/report.md` y `fidelity-results/report.json`.
+
+### Checklist para un PC limpio
+
+- Instalar con el MSI o NSIS.
+- Abrir la aplicación sin Node.js instalado.
+- Abrir la opción Word → PDF con y sin Microsoft Office.
+- Convertir un DOCX simple y otro con tablas e imágenes.
+- Convertir un PDF digital y un PDF escaneado.
+- Comprobar el diálogo de guardar y una ruta con espacios o caracteres Unicode.
+- Confirmar que Windows SmartScreen solo muestra la advertencia esperada por falta de firma.
+
+Esto todavía debe repetirse en una máquina virtual sin Word ni LibreOffice para comprobar el fallback y el mensaje de instalación.
+
+---
+
+## Privacidad y límites
+
+- Los documentos se procesan en memoria o en carpetas temporales locales.
+- No hay cuentas, analítica, historial de archivos ni subida a servidores.
+- Las URL temporales del navegador se revocan al limpiar o reemplazar el resultado.
+- Solo se guardan las preferencias visuales y de sonido en `localStorage`.
 - Archivos de hasta **20 MB** y **100 páginas**.
-- Solo entrada **.docx** para Word; no se admite el formato antiguo **.doc**.
+- Solo entrada **.docx** para Word; no se admite `.doc`.
 - Los PDF escaneados sin texto seleccionable se rechazan: no hay OCR.
-- La descarga automática de Word a PDF puede diferir en saltos de línea, fuentes,
-  tablas, formas o elementos flotantes complejos.
-- Para conservar mejor un Word complejo, usa **Máxima fidelidad** y selecciona
-  **Guardar como PDF** en el diálogo del navegador.
-- El navegador no puede reproducir exactamente Microsoft Word sin las fuentes
-  originales instaladas o incrustadas.
+- PDF → Word es aproximado y no preserva el diseño con fidelidad pixel-perfect.
+- Word → PDF puede variar con SmartArt, ecuaciones, cuadros flotantes, fuentes ausentes o objetos incrustados.
+
+## Problemas comunes
+
+**Windows muestra “Windows protegió tu PC”**
+
+El instalador no tiene firma comercial. Pulsa **Más información → Ejecutar de todas formas** solo si el archivo procede de este proyecto.
+
+**No aparece ningún motor de Word → PDF**
+
+Instala Microsoft Word o LibreOffice. Paperwave no incluye esos programas dentro del instalador.
+
+**La fuente cambia o aparecen saltos distintos**
+
+Instala la fuente original usada en el DOCX. Word ofrece normalmente la mejor coincidencia; LibreOffice puede sustituirla si no está disponible.
+
+**El PDF no tiene texto seleccionable**
+
+Es probable que sea una imagen escaneada. Paperwave no realiza OCR por ahora.
+
+**El PDF tiene demasiadas páginas**
+
+El límite actual es 100 páginas.
+
+**El PDF o DOCX supera los 20 MB**
+
+Reduce el archivo o divide el documento antes de convertirlo.
+
+---
 
 ## Despliegue en GitHub Pages
 
-El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) compila
-y publica `dist/` en cada push a `main`.
+El workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) compila y publica `dist/` en cada push a `main`.
 
-En el repositorio, **Settings → Pages → Build and deployment** debe usar
-**GitHub Actions** como fuente. No se necesitan secretos ni servicios externos.
+En GitHub Pages, **Settings → Pages → Build and deployment** debe usar **GitHub Actions** como fuente.
+
+La base de Vite es relativa (`./`), por lo que la web también puede funcionar desde un subdirectorio.
+
+---
 
 ## Estructura
 
 ```text
 src/
-  components/       Iconos y fondo ambiental
+  components/       Interfaz, iconos y ambiente visual
   hooks/            Estado y ciclo de conversión
-  lib/              DOCX, fuentes, impresión, validación y utilidades
-  worker/           Motor WASM y conversión en segundo plano
+  lib/              DOCX, fuentes, diálogos y utilidades
+  worker/           Motor WASM PDF → Word
+src-tauri/
+  src/              Comandos Rust, Word, LibreOffice e IPC
+  tests/            Fixtures y pruebas de integración
+  icons/            Iconos de Windows y escritorio
 public/
-  assets/pymupdf/   Recursos WASM generados antes del build
+  assets/pymupdf/   Recursos WASM
   fonts/            Fuentes libres y licencias
-scripts/            Copia de recursos WASM
-e2e/                Pruebas Playwright y DOCX sintético
-.github/workflows/  Despliegue a GitHub Pages
+scripts/
+  copy-pyodide-assets.mjs
+  fidelity/         Generación y comparación de pruebas DOCX
+
+e2e/                Pruebas Playwright
+.github/workflows/  Despliegue web
 ```
+
+---
+
+## Aviso legal
+
+El Word original, el PDF y las imágenes pueden tener derechos o restricciones de uso. Usa Paperwave solo con documentos propios o para los que tengas permiso.
+
+Este proyecto no está afiliado a Microsoft, LibreOffice, Adobe ni GitHub.
+
+<div align="center">
+
+<br />
+
+**Paperwave** · Documentos convertidos sin salir del equipo
+
+<sub>Gratis, local y de código abierto.</sub>
+
+</div>
 
 ## Licencia
 
-El código del proyecto está bajo **AGPL-3.0-only**; consulta [`LICENSE`](LICENSE).
+El código está bajo **AGPL-3.0-only**. Consulta [`LICENSE`](LICENSE).
 Las fuentes conservan sus licencias originales en `public/fonts/licenses/`.

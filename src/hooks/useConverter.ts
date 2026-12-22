@@ -3,6 +3,14 @@ import { ASSET_DIRECTORY, MAX_FILE_BYTES, MAX_PAGES } from '../lib/constants';
 import { DocxRenderError, renderDocxToPages, type RenderedDocx } from '../lib/docxToHtml';
 import { extractDocxFonts } from '../lib/docxFonts';
 import { messageForCode } from '../lib/errors';
+import {
+  basename,
+  chooseSavePath,
+  convertDocxToPdfDesktop,
+  detectPdfEngineDesktop,
+  isDesktop,
+  saveBytesDesktop
+} from '../lib/desktop';
 import { printDocx } from '../lib/printDocx';
 import { sanitizeDownloadName } from '../lib/filename';
 import { validateSelectedFile } from '../lib/validation';
@@ -19,6 +27,7 @@ interface ConverterState {
   statusMessage: string;
   fonts: string[];
   embeddedFontCount: number;
+  savedPath: string | null;
 }
 
 const INITIAL_STATE: ConverterState = {
@@ -31,8 +40,15 @@ const INITIAL_STATE: ConverterState = {
   elapsedMs: 0,
   statusMessage: '',
   fonts: [],
-  embeddedFontCount: 0
+  embeddedFontCount: 0,
+  savedPath: null
 };
+
+function desktopErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'string' && error.trim()) return error;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
 
 function isBusyPhase(phase: UiPhase): boolean {
   return phase === 'loading' || phase === 'validating' || phase === 'converting';
@@ -70,6 +86,7 @@ export function useConverter(mode: ConversionMode) {
   const fileRef = useRef<File | null>(null);
   const renderedRef = useRef<RenderedDocx | null>(null);
   const resultUrlRef = useRef<string | null>(null);
+  const resultBytesRef = useRef<Uint8Array | null>(null);
   const runIdRef = useRef(0);
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -79,6 +96,7 @@ export function useConverter(mode: ConversionMode) {
       URL.revokeObjectURL(resultUrlRef.current);
       resultUrlRef.current = null;
     }
+    resultBytesRef.current = null;
   }, []);
 
   const ensureWorker = useCallback(() => {
@@ -101,15 +119,72 @@ export function useConverter(mode: ConversionMode) {
       }
 
       if (message.type === 'result') {
+        const outputMode = modeRef.current;
+        const extension = outputMode === 'word-to-pdf' ? 'pdf' : 'docx';
+        const name = sanitizeDownloadName(
+          fileRef.current?.name ?? (outputMode === 'word-to-pdf' ? 'documento.docx' : 'documento.pdf'),
+          extension
+        );
+
+        if (isDesktop()) {
+          const runId = runIdRef.current;
+          void (async () => {
+            try {
+              const bytes = new Uint8Array(await message.blob.arrayBuffer());
+              if (runId !== runIdRef.current) return;
+
+              setState((previous) => ({
+                ...previous,
+                phase: 'converting',
+                statusMessage: 'Elige dónde guardar…'
+              }));
+              const savedPath = await chooseSavePath(name, extension);
+              if (runId !== runIdRef.current) return;
+              if (!savedPath) {
+                setState((previous) => ({ ...previous, phase: 'idle', statusMessage: '' }));
+                return;
+              }
+
+              setState((previous) => ({
+                ...previous,
+                phase: 'converting',
+                statusMessage: 'Guardando en el equipo…'
+              }));
+              await saveBytesDesktop(bytes, savedPath);
+              if (runId !== runIdRef.current) return;
+
+              revokeResult();
+              resultBytesRef.current = bytes;
+              setState((previous) => ({
+                ...previous,
+                phase: 'done',
+                error: null,
+                resultUrl: null,
+                resultName: basename(savedPath),
+                savedPath,
+                resultSize: bytes.byteLength,
+                elapsedMs: message.elapsedMs,
+                statusMessage: 'Listo'
+              }));
+            } catch (error: unknown) {
+              if (runId !== runIdRef.current) return;
+              setState((previous) => ({
+                ...previous,
+                phase: 'error',
+                error: {
+                  code: 'DESKTOP_SAVE',
+                  message: desktopErrorMessage(error, 'No se pudo guardar el archivo.')
+                },
+                statusMessage: ''
+              }));
+            }
+          })();
+          return;
+        }
+
         const url = URL.createObjectURL(message.blob);
         revokeResult();
         resultUrlRef.current = url;
-
-        const outputMode = modeRef.current;
-        const name = sanitizeDownloadName(
-          fileRef.current?.name ?? (outputMode === 'word-to-pdf' ? 'documento.docx' : 'documento.pdf'),
-          outputMode === 'word-to-pdf' ? 'pdf' : 'docx'
-        );
 
         setState((previous) => ({
           ...previous,
@@ -117,6 +192,7 @@ export function useConverter(mode: ConversionMode) {
           error: null,
           resultUrl: url,
           resultName: name,
+          savedPath: null,
           resultSize: message.blob.size,
           elapsedMs: message.elapsedMs,
           statusMessage: 'Listo'
@@ -232,8 +308,79 @@ export function useConverter(mode: ConversionMode) {
       resultName: null,
       resultSize: 0,
       elapsedMs: 0,
+      savedPath: null,
       statusMessage: messages.loading
     }));
+
+    if (mode === 'word-to-pdf' && isDesktop()) {
+      void (async () => {
+        try {
+          setState((previous) => ({
+            ...previous,
+            phase: 'validating',
+            statusMessage: messages.validating
+          }));
+
+          setState((previous) => ({
+            ...previous,
+            phase: 'validating',
+            statusMessage: 'Detectando Word o LibreOffice…'
+          }));
+          const engine = await detectPdfEngineDesktop();
+          if (runId !== runIdRef.current) return;
+
+          const name = sanitizeDownloadName(file.name, 'pdf');
+          const savedPath = await chooseSavePath(name, 'pdf');
+          if (runId !== runIdRef.current) return;
+          if (!savedPath) {
+            setState((previous) => ({ ...previous, phase: 'idle', statusMessage: '' }));
+            return;
+          }
+
+          const startedAt = performance.now();
+          setState((previous) => ({
+            ...previous,
+            phase: 'converting',
+            statusMessage: `Convirtiendo a PDF con ${engine.label}…`
+          }));
+
+          const bytes = await convertDocxToPdfDesktop(file);
+          if (runId !== runIdRef.current) return;
+
+          setState((previous) => ({
+            ...previous,
+            statusMessage: 'Guardando en el equipo…'
+          }));
+          await saveBytesDesktop(bytes, savedPath);
+          if (runId !== runIdRef.current) return;
+
+          resultBytesRef.current = bytes;
+          setState((previous) => ({
+            ...previous,
+            phase: 'done',
+            error: null,
+            resultUrl: null,
+            resultName: basename(savedPath),
+            savedPath,
+            resultSize: bytes.byteLength,
+            elapsedMs: Math.round(performance.now() - startedAt),
+            statusMessage: 'Listo'
+          }));
+        } catch (error: unknown) {
+          if (runId !== runIdRef.current) return;
+          setState((previous) => ({
+            ...previous,
+            phase: 'error',
+            error: {
+              code: 'DESKTOP_CONVERT',
+              message: desktopErrorMessage(error, 'No se pudo convertir el documento a PDF.')
+            },
+            statusMessage: ''
+          }));
+        }
+      })();
+      return;
+    }
 
     if (mode === 'word-to-pdf') {
       void (async () => {
@@ -346,6 +493,7 @@ export function useConverter(mode: ConversionMode) {
       resultName: null,
       resultSize: 0,
       elapsedMs: 0,
+      savedPath: null,
       statusMessage: ''
     }));
   }, [revokeResult]);
@@ -364,6 +512,37 @@ export function useConverter(mode: ConversionMode) {
   }, [revokeResult, state.phase]);
 
   const download = useCallback(() => {
+    if (isDesktop()) {
+      const bytes = resultBytesRef.current;
+      const currentName = state.resultName;
+      if (!bytes || !currentName) return;
+
+      const extension = currentName.toLowerCase().endsWith('.docx') ? 'docx' : 'pdf';
+      void (async () => {
+        try {
+          const savedPath = await chooseSavePath(currentName, extension);
+          if (!savedPath) return;
+          await saveBytesDesktop(bytes, savedPath);
+          setState((previous) => ({
+            ...previous,
+            resultName: basename(savedPath),
+            savedPath
+          }));
+        } catch (error: unknown) {
+          setState((previous) => ({
+            ...previous,
+            phase: 'error',
+            error: {
+              code: 'DESKTOP_SAVE',
+              message: desktopErrorMessage(error, 'No se pudo guardar el archivo.')
+            },
+            statusMessage: ''
+          }));
+        }
+      })();
+      return;
+    }
+
     if (state.resultUrl && state.resultName) {
       triggerDownload(state.resultUrl, state.resultName);
     }

@@ -487,15 +487,16 @@ export default function App() {
                     onClick={converter.download}
                   >
                     <DownloadIcon />
-                    Descargar de nuevo
+                    {converter.savedPath ? 'Guardar otra copia' : 'Descargar de nuevo'}
                   </button>
                   <button type="button" className="button ghost" onClick={converter.reset}>
                     Convertir otro
                   </button>
                 </div>
                 <p className="result-note">
-                  La descarga debería haber empezado. El archivo y el resultado siguen solo en tu
-                  memoria.
+                  {converter.savedPath
+                    ? `Guardado en ${converter.savedPath}.`
+                    : 'La descarga debería haber empezado. El archivo y el resultado siguen solo en tu memoria.'}
                 </p>
               </div>
             )}
