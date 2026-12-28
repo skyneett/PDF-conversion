@@ -6,6 +6,10 @@ import {
   type PdfHeaderFooterCandidates
 } from '../lib/docxHeadersFooters';
 import { normalizeDocxLayout, type DocxContentMargins } from '../lib/docxNormalize';
+import {
+  calculateDocxTextCoverage,
+  embedPdfVisualFallback
+} from '../lib/docxPdfFallback';
 import type {
   AppErrorPayload,
   WordHeaderImage,
@@ -155,10 +159,23 @@ async function handleConvert(request: WorkerConvertRequest): Promise<void> {
     }
 
     let textLength = 0;
+    let imageCount = 0;
+    let extractedText = '';
+    let pageWidth: number | undefined;
+    let pageHeight: number | undefined;
+    let pdfPageCount = document.pageCount;
+
     for (const page of document.pages()) {
       const text = page.getText('text');
-      if (typeof text === 'string') textLength += text.length;
-      if (textLength >= MIN_TEXT_CHARS) break;
+      if (typeof text === 'string') {
+        textLength += text.length;
+        extractedText += `${extractedText ? '\n' : ''}${text}`;
+      }
+      imageCount += page.getImages().length;
+      if (pageWidth === undefined) {
+        pageWidth = page.width;
+        pageHeight = page.height;
+      }
     }
 
     if (textLength < MIN_TEXT_CHARS) {
@@ -180,11 +197,36 @@ async function handleConvert(request: WorkerConvertRequest): Promise<void> {
     const normalized = contentMargins
       ? await normalizeDocxLayout(rawBlob, contentMargins).catch(() => rawBlob)
       : rawBlob;
-    const blob = headerFooterCandidates
+    const normalizedWithHeaders = headerFooterCandidates
       ? await applyPdfHeadersFooters(normalized, headerFooterCandidates).catch(
           () => normalized
         )
       : normalized;
+
+    let blob = normalizedWithHeaders;
+
+    if (imageCount >= 2 && textLength >= 500 && pdfPageCount <= 20) {
+      try {
+        const textCoverage = await calculateDocxTextCoverage(normalizedWithHeaders, extractedText);
+        if (textCoverage < 0.72) {
+          const pageImages = await engine.pdfToImages(file, {
+            format: 'png',
+            dpi: 144,
+            pages: Array.from({ length: pdfPageCount }, (_, index) => index)
+          });
+          blob = await embedPdfVisualFallback(
+            normalizedWithHeaders,
+            pageImages,
+            extractedText,
+            pageWidth && pageHeight ? { width: pageWidth, height: pageHeight } : undefined
+          );
+        }
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          console.warn('[pdfWorker] visual fallback skipped', error);
+        }
+      }
+    }
 
     post({
       type: 'result',

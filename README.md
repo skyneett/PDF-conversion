@@ -40,8 +40,8 @@ Una aplicación web y una versión de escritorio para Windows que conserva el ar
 
 | | |
 | --- | --- |
-| **Archivo** | `Paperwave_0.1.0_x64-setup.exe` |
-| **Alternativa** | `Paperwave_0.1.0_x64_en-US.msi` |
+| **Archivo** | `Paperwave_0.1.1_x64-setup.exe` |
+| **Alternativa** | `Paperwave_0.1.1_x64_en-US.msi` |
 | **Tamaño** | Aproximadamente 43 MB |
 | **Sistema** | Windows 10 u 11, 64 bits |
 | **Incluye** | Paperwave y el motor PDF → Word WASM |
@@ -50,8 +50,8 @@ Una aplicación web y una versión de escritorio para Windows que conserva el ar
 
 Los instaladores locales generados están en:
 
-- `src-tauri/target/release/bundle/nsis/Paperwave_0.1.0_x64-setup.exe`
-- `src-tauri/target/release/bundle/msi/Paperwave_0.1.0_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Paperwave_0.1.1_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Paperwave_0.1.1_x64_en-US.msi`
 
 > [!IMPORTANT]
 > Los instaladores no están firmados digitalmente. Windows SmartScreen puede mostrar la advertencia **“Windows protegió tu PC”** la primera vez. Pulsa **Más información → Ejecutar de todas formas** solo si confías en el archivo descargado.
