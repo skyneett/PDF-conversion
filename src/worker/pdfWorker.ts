@@ -260,14 +260,14 @@ async function handleConvert(request: WorkerConvertRequest): Promise<void> {
     });
 
     const rawBlob = await engine.pdfToDocx(file);
-    const normalized = contentMargins
-      ? await normalizeDocxLayout(rawBlob, contentMargins).catch(() => rawBlob)
-      : rawBlob;
-    const normalizedWithHeaders = headerFooterCandidates
-      ? await applyPdfHeadersFooters(normalized, headerFooterCandidates).catch(
-          () => normalized
+    const withHeaders = headerFooterCandidates
+      ? await applyPdfHeadersFooters(rawBlob, headerFooterCandidates).catch(
+          () => rawBlob
         )
-      : normalized;
+      : rawBlob;
+    const normalizedWithHeaders = contentMargins
+      ? await normalizeDocxLayout(withHeaders, contentMargins).catch(() => withHeaders)
+      : withHeaders;
 
     const restoredImages =
       pdfImageAssets.length > 0
