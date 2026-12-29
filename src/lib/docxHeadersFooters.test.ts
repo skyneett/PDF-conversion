@@ -154,6 +154,46 @@ describe('applyPdfHeadersFooters', () => {
     expect(headerEven).toContain('HEADER BOTH');
   });
 
+  it('no cruza celdas al limpiar párrafos vacíos autocerrados', async () => {
+    const customDocument = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>
+<w:p><w:r><w:t>HEADER ODD</w:t></w:r></w:p>
+<w:p><w:r><w:t>BODY</w:t></w:r></w:p>
+<w:tbl><w:tr><w:tc><w:tcPr><w:tcW w:w="100"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="100"/></w:tcPr><w:p><w:r><w:t>CELL</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+<w:sectPr><w:pgSz w:w="11900" w:h="16840"/><w:pgMar w:top="0" w:right="1680" w:bottom="0" w:left="1680" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`;
+
+    const result = await applyPdfHeadersFooters(await buildDocx(customDocument), CANDIDATES);
+    const documentXml = await readPart(result, 'word/document.xml');
+
+    expect(documentXml).toContain('BODY');
+    expect(documentXml).toContain('CELL');
+    expect(documentXml).not.toContain('HEADER ODD');
+    expect(documentXml.match(/<w:tc>/g)).toHaveLength(2);
+    expect(documentXml.match(/<\/w:tc>/g)).toHaveLength(2);
+    expect(documentXml.match(/<w:tbl>/g)).toHaveLength(1);
+    expect(documentXml.match(/<\/w:tbl>/g)).toHaveLength(1);
+  });
+
+  it('conserva el párrafo vacío de una celda y el que sigue a una tabla al final del cuerpo', async () => {
+    const customDocument = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>
+<w:p><w:r><w:t>HEADER ODD</w:t></w:r></w:p>
+<w:p><w:r><w:t>BODY</w:t></w:r></w:p>
+<w:tbl><w:tr><w:tc><w:tcPr><w:tcW w:w="100"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0"/></w:pPr></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="100"/></w:tcPr><w:p><w:r><w:t>CELL</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+<w:p><w:pPr><w:spacing w:before="0"/></w:pPr></w:p>
+<w:sectPr><w:pgSz w:w="11900" w:h="16840"/><w:pgMar w:top="0" w:right="1680" w:bottom="0" w:left="1680" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`;
+
+    const result = await applyPdfHeadersFooters(await buildDocx(customDocument), CANDIDATES);
+    const documentXml = await readPart(result, 'word/document.xml');
+
+    expect(documentXml).toContain('BODY');
+    expect(documentXml).toContain('CELL');
+    expect(documentXml).toMatch(/<w:tcPr><w:tcW w:w="100"\/><\/w:tcPr><w:p><w:pPr><w:spacing w:before="0"\/><\/w:pPr><\/w:p><\/w:tc>/);
+    expect(documentXml).toMatch(/<\/w:tbl>\s*<w:p><w:pPr><w:spacing w:before="0"\/><\/w:pPr><\/w:p>\s*<w:sectPr>/);
+  });
+
   it('devuelve el original si no hay párrafos que coincidan', async () => {
     const blob = await buildDocx();
     const result = await applyPdfHeadersFooters(blob, {

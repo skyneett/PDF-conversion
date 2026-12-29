@@ -37,6 +37,64 @@ describe('normalizeDocxLayout', () => {
     expect(xml).toContain('<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>tres</w:t></w:r></w:p>');
   });
 
+  it('ajusta sangría y ancho de tablas al área útil de la página', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:tbl><w:tblPr><w:tblW w:type="auto" w:w="0"/><w:tblInd w:w="1000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>
+<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="0" w:right="1000" w:bottom="0" w:left="1000" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`
+    );
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const result = await normalizeDocxLayout(blob, { leftRatio: 0.05, rightRatio: 0.05 });
+    const out = await JSZip.loadAsync(result);
+    const xml = await out.file('word/document.xml')!.async('string');
+
+    const left = 12240 * 0.05;
+    const contentWidth = 12240 - left * 2;
+    const indent = 1000 - left;
+    expect(xml).toContain(`<w:tblInd w:w="${Math.round(indent)}"`);
+    const widths = Array.from(xml.matchAll(/<w:(?:gridCol|tcW)\b[^>]*\bw:w="([\d.]+)"/g), (m) =>
+      Number(m[1])
+    );
+    expect(widths.length).toBe(4);
+    const gridSum = widths[0] + widths[1];
+    const rowSum = widths[2] + widths[3];
+    expect(gridSum).toBeLessThanOrEqual(contentWidth - indent + 1);
+    expect(gridSum).toBeGreaterThanOrEqual(contentWidth - indent - 4);
+    expect(rowSum).toBeLessThanOrEqual(contentWidth - indent + 1);
+    expect(rowSum).toBeGreaterThanOrEqual(contentWidth - indent - 4);
+  });
+
+  it('reconstruye columnas desde las celdas y completa tablas casi del ancho útil', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:tbl><w:tblPr><w:tblW w:type="auto" w:w="0"/><w:tblInd w:w="600" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="2500"/><w:gridCol w:w="2500"/><w:gridCol w:w="2500"/><w:gridCol w:w="2500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>
+<w:sectPr><w:pgSz w:w="12000" w:h="15840"/><w:pgMar w:top="0" w:right="600" w:bottom="0" w:left="600" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`
+    );
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const result = await normalizeDocxLayout(blob, { leftRatio: 0.05, rightRatio: 0.05 });
+    const out = await JSZip.loadAsync(result);
+    const xml = await out.file('word/document.xml')!.async('string');
+    const grid = xml.match(/<w:tblGrid>[\s\S]*?<\/w:tblGrid>/)![0];
+    const columns = Array.from(grid.matchAll(/<w:gridCol w:w="([\d.]+)"/g), (m) => Number(m[1]));
+    expect(columns).toHaveLength(4);
+    expect(columns.reduce((sum, value) => sum + value, 0)).toBe(10800);
+    expect(columns[0] / columns[1]).toBeCloseTo(2, 1);
+    expect(columns[2] / columns[1]).toBeCloseTo(3, 1);
+    expect(columns[3] / columns[1]).toBeCloseTo(4, 1);
+    const firstRowWidths = Array.from(xml.match(/<w:tr>[\s\S]*?<\/w:tr>/)![0].matchAll(/<w:tcW w:w="([\d.]+)"/g), (m) =>
+      Number(m[1])
+    );
+    expect(firstRowWidths[0]).toBeGreaterThan(firstRowWidths[2]);
+  });
+
   it('devuelve el original si no hay document.xml', async () => {
     const zip = new JSZip();
     zip.file('word/other.xml', '<root/>');

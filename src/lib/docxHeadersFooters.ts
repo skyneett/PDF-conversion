@@ -98,12 +98,16 @@ function compactText(value: string): string {
   return compactHeaderFooterText(value);
 }
 
+function paragraphPattern(): RegExp {
+  return /<w:p\b(?:[^>]*[^/])?>[\s\S]*?<\/w:p>/g;
+}
+
 function extractParagraphs(xml: string): DocxParagraph[] {
   const paragraphs: DocxParagraph[] = [];
-  const paragraphPattern = /<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
+  const pattern = paragraphPattern();
   let match: RegExpExecArray | null;
 
-  while ((match = paragraphPattern.exec(xml))) {
+  while ((match = pattern.exec(xml))) {
     paragraphs.push({
       xml: match[0],
       start: match.index,
@@ -227,12 +231,27 @@ function removeParagraphs(xml: string, paragraphs: DocxParagraph[]): string {
   return result;
 }
 
+function isInsideTableCell(xml: string, offset: number): boolean {
+  const before = xml.slice(0, offset);
+  const lastOpen = Math.max(before.lastIndexOf('<w:tc>'), before.lastIndexOf('<w:tc '));
+  return lastOpen > before.lastIndexOf('</w:tc>');
+}
+
+function mustKeepEmptyParagraph(xml: string, offset: number, end: number): boolean {
+  if (isInsideTableCell(xml, offset)) return true;
+  const before = xml.slice(0, offset).trimEnd();
+  const after = xml.slice(end).trimStart();
+  if (!/^<w:sectPr\b/.test(after) && !/^<\/w:body>/.test(after)) return false;
+  return /<\/w:tbl>$/.test(before);
+}
+
 function removeEmptyParagraphs(xml: string): string {
-  return xml.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g, (paragraph) => {
+  return xml.replace(paragraphPattern(), (paragraph, offset: number, whole: string) => {
     if (paragraphText(paragraph).trim()) return paragraph;
     if (/<w:drawing\b|<w:pict\b|<w:br\b|<w:tab\b|<w:object\b|<w:fldChar\b|<w:instrText\b/.test(paragraph)) {
       return paragraph;
     }
+    if (mustKeepEmptyParagraph(whole, offset, offset + paragraph.length)) return paragraph;
     return '';
   });
 }

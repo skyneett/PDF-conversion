@@ -6,6 +6,7 @@ import {
   type PdfHeaderFooterCandidates
 } from '../lib/docxHeadersFooters';
 import { normalizeDocxLayout, type DocxContentMargins } from '../lib/docxNormalize';
+import { restoreMissingPdfImages, type PdfImageAsset } from '../lib/docxPdfMedia';
 import {
   calculateDocxTextCoverage,
   embedPdfVisualFallback
@@ -59,6 +60,63 @@ function getEngine(assetPath: string): Promise<PyMuPDF> {
   }
 
   return enginePromise;
+}
+
+function decodeBase64(base64: string): Uint8Array | null {
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function collectPdfImageAssets(document: PyMuPDFDocument): PdfImageAsset[] {
+  const page = document.getPage(0);
+  let parsed: unknown = page.getText('json');
+  for (let attempt = 0; attempt < 2 && typeof parsed === 'string'; attempt += 1) {
+    parsed = JSON.parse(parsed);
+  }
+  if (!parsed || typeof parsed !== 'object') return [];
+
+  const blocks = (parsed as { blocks?: unknown[] }).blocks;
+  if (!Array.isArray(blocks)) return [];
+
+  const assets: PdfImageAsset[] = [];
+  for (const rawBlock of blocks) {
+    if (assets.length >= 12) break;
+    if (!rawBlock || typeof rawBlock !== 'object') continue;
+    const block = rawBlock as {
+      type?: number;
+      bbox?: unknown;
+      width?: unknown;
+      height?: unknown;
+      ext?: unknown;
+      image?: unknown;
+    };
+    if (block.type !== 1 || !Array.isArray(block.bbox) || block.bbox.length < 4) continue;
+    if (typeof block.image !== 'string' || typeof block.ext !== 'string') continue;
+    if (typeof block.width !== 'number' || typeof block.height !== 'number') continue;
+
+    const [x0, y0, x1, y1] = block.bbox.map(Number);
+    if (![x0, y0, x1, y1].every(Number.isFinite) || x1 <= x0 || y1 <= y0) continue;
+    const data = decodeBase64(block.image);
+    if (!data || data.length === 0) continue;
+
+    assets.push({
+      data,
+      ext: block.ext,
+      width: block.width,
+      height: block.height,
+      bbox: { x0, y0, x1, y1 }
+    });
+  }
+
+  return assets;
 }
 
 function normalizeFailure(error: unknown, mode: 'pdf' | 'word' = 'pdf'): AppErrorPayload {
@@ -184,6 +242,14 @@ async function handleConvert(request: WorkerConvertRequest): Promise<void> {
 
     const contentMargins = computeContentMargins(document);
     const headerFooterCandidates = computeHeaderFooterCandidates(document);
+    let pdfImageAssets: PdfImageAsset[] = [];
+    if (imageCount > 0 && pdfPageCount === 1 && textLength >= 500) {
+      try {
+        pdfImageAssets = collectPdfImageAssets(document);
+      } catch {
+        pdfImageAssets = [];
+      }
+    }
     document.close();
     document = null;
 
@@ -203,11 +269,18 @@ async function handleConvert(request: WorkerConvertRequest): Promise<void> {
         )
       : normalized;
 
-    let blob = normalizedWithHeaders;
+    const restoredImages =
+      pdfImageAssets.length > 0
+        ? await restoreMissingPdfImages(normalizedWithHeaders, pdfImageAssets).catch(
+            () => normalizedWithHeaders
+          )
+        : normalizedWithHeaders;
+
+    let blob = restoredImages;
 
     if (imageCount >= 2 && textLength >= 500 && pdfPageCount <= 20) {
       try {
-        const textCoverage = await calculateDocxTextCoverage(normalizedWithHeaders, extractedText);
+        const textCoverage = await calculateDocxTextCoverage(restoredImages, extractedText);
         if (textCoverage < 0.72) {
           const pageImages = await engine.pdfToImages(file, {
             format: 'png',
@@ -215,7 +288,7 @@ async function handleConvert(request: WorkerConvertRequest): Promise<void> {
             pages: Array.from({ length: pdfPageCount }, (_, index) => index)
           });
           blob = await embedPdfVisualFallback(
-            normalizedWithHeaders,
+            restoredImages,
             pageImages,
             extractedText,
             pageWidth && pageHeight ? { width: pageWidth, height: pageHeight } : undefined
