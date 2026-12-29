@@ -120,6 +120,47 @@ describe('normalizeDocxLayout', () => {
     expect(xml.match(/<w:sectPr\b/g)).toHaveLength(1);
   });
 
+  it('limpia espaciado excesivo solo en párrafos vacíos', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:p><w:pPr><w:spacing w:before="5630" w:after="33414"/></w:pPr></w:p>
+<w:p><w:pPr><w:spacing w:before="200" w:after="100"/></w:pPr><w:r><w:t>Texto real</w:t></w:r></w:p>
+<w:sectPr><w:pgSz w:w="11920" w:h="16840"/><w:pgMar w:top="0" w:right="1000" w:bottom="0" w:left="1000" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`
+    );
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const result = await normalizeDocxLayout(blob, { leftRatio: 0.05, rightRatio: 0.05 });
+    const out = await JSZip.loadAsync(result);
+    const xml = await out.file('word/document.xml')!.async('string');
+
+    expect(xml).not.toContain('w:before="5630"');
+    expect(xml).not.toContain('w:after="33414"');
+    expect(xml).toContain('Texto real');
+    expect(xml).toContain('w:before="200"');
+  });
+
+  it('conserva pageBreakBefore de contenido real', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:p><w:pPr><w:spacing w:before="5630"/><w:pageBreakBefore/></w:pPr></w:p>
+<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Contenido real</w:t></w:r></w:p>
+<w:sectPr><w:pgSz w:w="11920" w:h="16840"/><w:pgMar w:top="0" w:right="1000" w:bottom="0" w:left="1000" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`
+    );
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const result = await normalizeDocxLayout(blob, { leftRatio: 0.05, rightRatio: 0.05 });
+    const out = await JSZip.loadAsync(result);
+    const xml = await out.file('word/document.xml')!.async('string');
+
+    expect(xml).toContain('Contenido real');
+    expect(xml).not.toContain('w:before="5630"');
+    expect(xml).toContain('<w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Contenido real</w:t></w:r>');
+  });
+
   it('devuelve el original si no hay document.xml', async () => {
     const zip = new JSZip();
     zip.file('word/other.xml', '<root/>');

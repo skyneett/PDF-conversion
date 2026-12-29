@@ -284,6 +284,16 @@ export async function normalizeDocxLayout(
       `<w:t${attributes}>${normalizeUnicodeText(text)}<\/w:t>`
   );
 
+  xml = xml.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g, (paragraph) => {
+    const text = paragraph.match(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g)?.join('') ?? '';
+    const hasContent = /<w:t\b[^>]*>[\s\S]*?[^\s<][\s\S]*?<\/w:t>|<w:drawing\b|<w:pict\b|<w:object\b|<w:br\b|<w:tab\b/.test(paragraph);
+    if (text || hasContent) return paragraph;
+    return paragraph
+      .replace(/<w:before="\d+"/g, '<w:before="0"')
+      .replace(/<w:after="\d+"/g, '<w:after="0"')
+      .replace(/<w:spacing\b[^>]*\/>/g, '<w:spacing/>');
+  });
+
   xml = xml.replace(/<w:pgMar\b[^>]*\/>/g, pageMargin);
 
   const contentWidth = Math.max(200, pageWidth - left - right);
