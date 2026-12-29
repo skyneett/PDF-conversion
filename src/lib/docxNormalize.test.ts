@@ -95,6 +95,31 @@ describe('normalizeDocxLayout', () => {
     expect(firstRowWidths[0]).toBeGreaterThan(firstRowWidths[2]);
   });
 
+  it('elimina saltos de columna de pdf2docx sin romper texto ni secciones finales', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:p><w:r><w:t>Formaci´on Acad´emica</w:t></w:r></w:p>
+<w:p><w:pPr><w:sectPr><w:type w:val="nextColumn"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="0" w:right="579" w:bottom="0" w:left="576" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:num="2" w:equalWidth="0"><w:col w:w="6988" w:space="0"/><w:col w:w="4120" w:space="0"/></w:cols></w:sectPr></w:pPr></w:p>
+<w:p><w:r><w:t>Medell´ın, Espa˜nol, inform�tica, Hern�n, Medell�n, se�or, C�dula, énfasis</w:t></w:r></w:p>
+<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="0" w:right="579" w:bottom="0" w:left="576" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`
+    );
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const result = await normalizeDocxLayout(blob, { leftRatio: 0.05, rightRatio: 0.05 });
+    const out = await JSZip.loadAsync(result);
+    const xml = await out.file('word/document.xml')!.async('string');
+
+    expect(xml).toContain('Formación Académica');
+    expect(xml).toContain('Medellín, Español, informática, Hernán, Medellín, señor, Cédula, énfasis');
+    expect(xml).not.toContain('<w:type w:val="nextColumn"/>');
+    expect(xml).not.toContain('<w:cols ');
+    expect(xml.match(/<w:sectPr\b/g)).toHaveLength(1);
+  });
+
   it('devuelve el original si no hay document.xml', async () => {
     const zip = new JSZip();
     zip.file('word/other.xml', '<root/>');

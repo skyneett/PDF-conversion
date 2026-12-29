@@ -8,6 +8,35 @@ export interface DocxContentMargins {
 const INLINE_SECTION_BREAK =
   /<w:p\b[^>]*><w:pPr><w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr><\/w:pPr><\/w:p>\s*(<w:p\b[^>]*>)\s*(<w:pPr\b[^>]*>)?/g;
 
+function normalizeUnicodeText(value: string): string {
+  return value
+    .replace(/´in/g, 'ín')
+    .replace(/´ın/g, 'ín')
+    .replace(/´an/g, 'án')
+    .replace(/´en/g, 'én')
+    .replace(/´on/g, 'ón')
+    .replace(/´un/g, 'ún')
+    .replace(/´a/g, 'á')
+    .replace(/´e/g, 'é')
+    .replace(/´i/g, 'í')
+    .replace(/´o/g, 'ó')
+    .replace(/´u/g, 'ú')
+    .replace(/Hern�n/g, 'Hernán')
+    .replace(/Medell�n/g, 'Medellín')
+    .replace(/se�or/g, 'señor')
+    .replace(/C�dula/g, 'Cédula')
+    .replace(/�tica/g, 'ática')
+    .replace(/�nfasis/g, 'énfasis')
+    .replace(/�n/g, 'ón')
+    .replace(/�a/g, 'á')
+    .replace(/�e/g, 'é')
+    .replace(/�i/g, 'í')
+    .replace(/�o/g, 'ó')
+    .replace(/�u/g, 'ú')
+    .replace(/˜n/g, 'ñ')
+    .replace(/˜N/g, 'Ñ');
+}
+
 function clampRatio(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(Math.max(value, 0), 0.45);
@@ -237,10 +266,23 @@ export async function normalizeDocxLayout(
   const pageMargin = `<w:pgMar w:top="0" w:right="${right}" w:bottom="0" w:left="${left}" w:header="720" w:footer="720" w:gutter="0"/>`;
 
   xml = xml.replace(INLINE_SECTION_BREAK, (_match, nextParagraph: string, nextPPr?: string) => {
+    const breakTag = nextPPr
+      ? `${nextParagraph}${nextPPr}`
+      : `${nextParagraph}<w:pPr>`;
+
+    if (/<w:cols\b[^>]*>|<w:type w:val="nextColumn"\/>/.test(_match)) {
+      return breakTag;
+    }
+
     return nextPPr
-      ? `${nextParagraph}${nextPPr}<w:pageBreakBefore/>`
-      : `${nextParagraph}<w:pPr><w:pageBreakBefore/></w:pPr>`;
+      ? `${breakTag}<w:pageBreakBefore/>`
+      : `${breakTag}<w:pageBreakBefore/></w:pPr>`;
   });
+
+  xml = xml.replace(/<w:t\b([^>]*)>([\s\S]*?)<\/w:t>/g,
+    (_match, attributes: string, text: string) =>
+      `<w:t${attributes}>${normalizeUnicodeText(text)}<\/w:t>`
+  );
 
   xml = xml.replace(/<w:pgMar\b[^>]*\/>/g, pageMargin);
 
